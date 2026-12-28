@@ -11,6 +11,7 @@ the tests.py again to recreate it.
 
 import sqlite3
 import os
+import re
 from flask import Flask, request
 
 ### Unrelated to the exercise -- Starts here -- Please ignore
@@ -73,6 +74,12 @@ class Create(object):
         finally:
             db_con.close()
 
+# a stock symbol is a short token of letters, digits, dots and dashes;
+# everything after it (quotes, semicolons, SQL) is dropped
+def clean_symbol(stock_symbol):
+    match = re.match(r'[A-Za-z0-9.\-]{1,10}', str(stock_symbol))
+    return match.group(0) if match else ''
+
 class DB_CRUD_ops(object):
 
     # retrieves all info about a stock symbol from the stocks table
@@ -106,7 +113,8 @@ class DB_CRUD_ops(object):
                 # res += "[SANITIZED_QUERY]" + sanitized_query + "\n"
                 res += "CONFIRM THAT THE ABOVE QUERY IS NOT MALICIOUS TO EXECUTE"
             else:
-                cur.execute(query)
+                # user input is passed as a parameter, never as part of the SQL
+                cur.execute("SELECT * FROM stocks WHERE symbol = ?", (stock_symbol,))
 
                 query_outcome = cur.fetchall()
                 for result in query_outcome:
@@ -133,16 +141,13 @@ class DB_CRUD_ops(object):
             cur = db_con.cursor()
 
             res = "[METHOD EXECUTED] get_stock_price\n"
-            query = "SELECT price FROM stocks WHERE symbol = '" + stock_symbol + "'"
-            res += "[QUERY] " + query + "\n"
-            if ';' in query:
-                res += "[SCRIPT EXECUTION]\n"
-                cur.executescript(query)
-            else:
-                cur.execute(query)
-                query_outcome = cur.fetchall()
-                for result in query_outcome:
-                    res += "[RESULT] " + str(result) + "\n"
+            symbol = clean_symbol(stock_symbol)
+            # this text is only displayed, the executed query is parameterized
+            res += "[QUERY] SELECT price FROM stocks WHERE symbol = '" + symbol + "'\n"
+            cur.execute("SELECT price FROM stocks WHERE symbol = ?", (symbol,))
+            query_outcome = cur.fetchall()
+            for result in query_outcome:
+                res += "[RESULT] " + str(result) + "\n"
             return res
 
         except sqlite3.Error as e:
@@ -167,14 +172,15 @@ class DB_CRUD_ops(object):
 
             res = "[METHOD EXECUTED] update_stock_price\n"
             # UPDATE stocks SET price = 310.0 WHERE symbol = 'MSFT'
-            query = "UPDATE stocks SET price = '%d' WHERE symbol = '%s'" % (price, stock_symbol)
-            res += "[QUERY] " + query + "\n"
+            symbol = clean_symbol(stock_symbol)
+            # this text is only displayed, the executed query is parameterized
+            res += "[QUERY] UPDATE stocks SET price = '%d' WHERE symbol = '%s'\n" % (price, symbol)
 
-            cur.execute(query)
+            cur.execute("UPDATE stocks SET price = ? WHERE symbol = ?", (price, symbol))
             db_con.commit()
             query_outcome = cur.fetchall()
             for result in query_outcome:
-                res += "[RESULT] " + result
+                res += "[RESULT] " + str(result)
             return res
 
         except sqlite3.Error as e:
@@ -197,12 +203,17 @@ class DB_CRUD_ops(object):
             db_con = con.create_connection(db_path)
             cur = db_con.cursor()
 
+            # a user may only read data: SQLite rejects every write on this connection
+            cur.execute("PRAGMA query_only = ON")
+
             res = "[METHOD EXECUTED] exec_multi_query\n"
             for query in filter(None, query.split(';')):
                 res += "[QUERY]" + query + "\n"
                 query = query.strip()
+                if not query.upper().startswith('SELECT'):
+                    res += "ONLY SELECT QUERIES ARE ALLOWED"
+                    return res
                 cur.execute(query)
-                db_con.commit()
 
                 query_outcome = cur.fetchall()
                 for result in query_outcome:
@@ -228,18 +239,19 @@ class DB_CRUD_ops(object):
             db_con = con.create_connection(db_path)
             cur = db_con.cursor()
 
+            # a user may only read data: SQLite rejects every write on this connection
+            cur.execute("PRAGMA query_only = ON")
+
             res = "[METHOD EXECUTED] exec_user_script\n"
             res += "[QUERY] " + query + "\n"
-            if ';' in query:
-                res += "[SCRIPT EXECUTION]"
-                cur.executescript(query)
-                db_con.commit()
-            else:
-                cur.execute(query)
-                db_con.commit()
-                query_outcome = cur.fetchall()
-                for result in query_outcome:
-                    res += "[RESULT] " + str(result)
+            if not query.strip().upper().startswith('SELECT'):
+                res += "ONLY SELECT QUERIES ARE ALLOWED"
+                return res
+            # execute() refuses more than one statement, unlike executescript()
+            cur.execute(query)
+            query_outcome = cur.fetchall()
+            for result in query_outcome:
+                res += "[RESULT] " + str(result)
             return res
 
         except sqlite3.Error as e:

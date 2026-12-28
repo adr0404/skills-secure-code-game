@@ -12,22 +12,40 @@ Follow the instructions below to get started:
 '''
 
 from collections import namedtuple
+from decimal import Decimal
 
 Order = namedtuple('Order', 'id, items')
 Item = namedtuple('Item', 'type, description, amount, quantity')
 
+MAX_QUANTITY = 100          # maximum quantity of a single product
+MAX_TOTAL = Decimal(1000000) # maximum value of products in one order
+
 def validorder(order: Order):
-    net = 0
+    # Decimal instead of float: floats lose small amounts next to huge ones
+    # and cannot represent values such as 1.1 exactly
+    payments = Decimal('0')
+    expenses = Decimal('0')
 
     for item in order.items:
+        amount = Decimal(str(item.amount))
+        if not amount.is_finite():
+            return "Invalid item amount: %s" % item.amount
+
         if item.type == 'payment':
-            net += item.amount
+            payments += amount
         elif item.type == 'product':
-            net -= item.amount * item.quantity
+            if type(item.quantity) is not int or not 0 < item.quantity <= MAX_QUANTITY:
+                return "Invalid item quantity: %s" % item.quantity
+            if amount < 0:
+                return "Invalid item amount: %s" % item.amount
+            expenses += amount * item.quantity
         else:
             return "Invalid item type: %s" % item.type
 
+    if expenses > MAX_TOTAL:
+        return "Total amount payable for an order exceeded"
+
+    net = payments - expenses
     if net != 0:
         return "Order ID: %s - Payment imbalance: $%0.2f" % (order.id, net)
-    else:
-        return "Order ID: %s - Full payment received!" % order.id
+    return "Order ID: %s - Full payment received!" % order.id

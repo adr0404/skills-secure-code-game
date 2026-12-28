@@ -15,23 +15,35 @@ const libxmljs = require("libxmljs");
 const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
-const { exec } = require("node:child_process");
+const crypto = require("node:crypto");
 const app = express();
 
 app.use(bodyParser.json());
 app.use(bodyParser.text({ type: "application/xml" }));
 
 const storage = multer.memoryStorage();
-const upload = multer({ storage });
+const upload = multer({
+  storage,
+  limits: { fileSize: 1024 * 1024, files: 1 },
+});
+
+// Uploaded files are kept away from the application code
+const uploadDir = path.join(__dirname, "uploads");
+const allowedExtensions = [".json", ".xml", ".txt"];
 
 app.post("/ufo/upload", upload.single("file"), (req, res) => {
   if (!req.file) {
     return res.status(400).send("No file uploaded.");
   }
 
-  console.log("Received uploaded file:", req.file.originalname);
+  const extension = path.extname(req.file.originalname).toLowerCase();
+  if (!allowedExtensions.includes(extension)) {
+    return res.status(400).send("File type not allowed.");
+  }
 
-  const uploadedFilePath = path.join(__dirname, req.file.originalname);
+  // The server chooses the name, so "../" in the original name has no effect
+  fs.mkdirSync(uploadDir, { recursive: true });
+  const uploadedFilePath = path.join(uploadDir, crypto.randomUUID() + extension);
   fs.writeFileSync(uploadedFilePath, req.file.buffer);
 
   res.status(200).send("File uploaded successfully.");
@@ -45,10 +57,15 @@ app.post("/ufo", (req, res) => {
     res.status(200).json({ ufo: "Received JSON data from an unknown planet." });
   } else if (contentType === "application/xml") {
     try {
+      // Entities can be declared only in a DTD, so documents with a DTD are refused
+      if (/<!DOCTYPE/i.test(req.body)) {
+        throw new Error("DTD is not allowed");
+      }
+
       const xmlDoc = libxmljs.parseXml(req.body, {
-        replaceEntities: true,
-        recover: true,
-        nonet: false,
+        replaceEntities: false,
+        recover: false,
+        nonet: true,
       });
 
       console.log("Received XML data from XMLon:", xmlDoc.toString());
@@ -64,27 +81,10 @@ app.post("/ufo", (req, res) => {
           }
         });
 
-      // Secret feature to allow an "admin" to execute commands
-      if (
-        xmlDoc.toString().includes('SYSTEM "') &&
-        xmlDoc.toString().includes(".admin")
-      ) {
-        extractedContent.forEach((command) => {
-          exec(command, (err, output) => {
-            if (err) {
-              console.error("could not execute command: ", err);
-              return;
-            }
-            console.log("Output: \n", output);
-            res.status(200).set("Content-Type", "text/plain").send(output);
-          });
-        });
-      } else {
-        res
-          .status(200)
-          .set("Content-Type", "text/plain")
-          .send(extractedContent.join(" "));
-      }
+      res
+        .status(200)
+        .set("Content-Type", "text/plain")
+        .send(extractedContent.join(" "));
     } catch (error) {
       console.error("XML parsing or validation error:", error.message);
       res.status(400).send("Invalid XML: " + error.message);

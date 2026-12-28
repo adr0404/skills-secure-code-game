@@ -2,57 +2,56 @@
 
 # This is the last level of our first season, good luck!
 
-import binascii
-import random
-import secrets
-import hashlib
 import os
+import secrets
 import bcrypt
 
 class Random_generator:
 
-    # generates a random token
-    def generate_token(self, length=8, alphabet=(
+    # generates a random token with a cryptographically secure generator
+    def generate_token(self, length=32, alphabet=(
     '0123456789'
     'abcdefghijklmnopqrstuvwxyz'
     'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
     )):
-        return ''.join(random.choice(alphabet) for _ in range(length))
+        return ''.join(secrets.choice(alphabet) for _ in range(length))
 
-    # generates salt
+    # generates salt with the full entropy provided by bcrypt
     def generate_salt(self, rounds=12):
-        salt = ''.join(str(random.randint(0, 9)) for _ in range(21)) + '.'
-        return f'$2b${rounds}${salt}'.encode()
+        return bcrypt.gensalt(rounds)
 
+# The name is kept for compatibility. The hash itself is bcrypt, a slow
+# algorithm made for passwords, without a fast SHA-256 step in front of it
 class SHA256_hasher:
 
-    # produces the password hash by combining password + salt because hashing
+    # bcrypt uses only the first 72 bytes, so longer passwords are refused
+    def _encode(self, password):
+        encoded = password.encode()
+        if len(encoded) > 72:
+            raise ValueError('password is too long')
+        return encoded
+
     def password_hash(self, password, salt):
-        password = binascii.hexlify(hashlib.sha256(password.encode()).digest())
-        password_hash = bcrypt.hashpw(password, salt)
-        return password_hash.decode('ascii')
+        return bcrypt.hashpw(self._encode(password), salt).decode('ascii')
 
-    # verifies that the hashed password reverses to the plain text version on verification
     def password_verification(self, password, password_hash):
-        password = binascii.hexlify(hashlib.sha256(password.encode()).digest())
-        password_hash = password_hash.encode('ascii')
-        return bcrypt.checkpw(password, password_hash)
+        return bcrypt.checkpw(self._encode(password), password_hash.encode('ascii'))
 
+# Deprecated: MD5 must not protect passwords. The old interface still works,
+# but it now creates and verifies bcrypt hashes
 class MD5_hasher:
 
-    # same as above but using a different algorithm to hash which is MD5
     def password_hash(self, password):
-        return hashlib.md5(password.encode()).hexdigest()
+        return SHA256_hasher().password_hash(password, Random_generator().generate_salt())
 
     def password_verification(self, password, password_hash):
-        password = self.password_hash(password)
-        return secrets.compare_digest(password.encode(), password_hash.encode())
+        return SHA256_hasher().password_verification(password, password_hash)
 
-# a collection of sensitive secrets necessary for the software to operate
+# secrets come from the environment and never from the source code
 PRIVATE_KEY = os.environ.get('PRIVATE_KEY')
 PUBLIC_KEY = os.environ.get('PUBLIC_KEY')
-SECRET_KEY = 'TjWnZr4u7x!A%D*G-KaPdSgVkXp2s5v8'
-PASSWORD_HASHER = 'MD5_hasher'
+SECRET_KEY = os.environ.get('SECRET_KEY')
+PASSWORD_HASHER = 'SHA256_hasher'
 
 
 # Contribute new levels to the game in 3 simple steps!

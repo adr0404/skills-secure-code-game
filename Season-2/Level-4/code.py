@@ -36,6 +36,7 @@ planet_data = {
 def index():
     if request.method == 'POST':
         planet = request.form.get('planet')
+        # extra filter only; the real protection is autoescaping in the template
         sanitized_planet = re.sub(r'[<>{}[\]]', '', planet if planet else '')
 
         if sanitized_planet:

@@ -2,11 +2,16 @@
 
 // This is the last level of this season, good luck!
 
-var CryptoAPI = (function() {
+// const and Object.freeze stop other scripts from replacing the API or its parts
+const CryptoAPI = (function() {
+	"use strict";
 	var encoding = {
 		a2b: function(a) { },
 		b2a: function(b) { }
 	};
+
+	// private, so it cannot be replaced from outside
+	function round(H, w) { }
 
 	var API = {
 		sha1: {
@@ -15,6 +20,10 @@ var CryptoAPI = (function() {
 			size: 20,
 			block: 64,
 			hash: function(s) {
+				// an object with its own toString() could run foreign code
+				if (typeof s !== "string") {
+					throw new TypeError("Error: CryptoAPI.sha1.hash() accepts only strings");
+				}
 				var len = (s += '\x80').length,
 					blocks = len >> 6,
 					chunk = len & 63,
@@ -22,7 +31,7 @@ var CryptoAPI = (function() {
 					i = 0,
 					j = 0,
 					H = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0],
-					w = [];
+					w = new Uint32Array(16); // does not call setters added to Array.prototype
 					
 				while (chunk++ != 56) {
 					s += "\x00";
@@ -42,17 +51,17 @@ var CryptoAPI = (function() {
 						w[(i >> 2) & 15] = j;
 						j = 0;
 					}
-					if ((i & 63) == 63) CryptoAPI.sha1._round(H, w);
+					if ((i & 63) == 63) round(H, w);
 				}
 				
 				for (i = 0; i < H.length; i++)
 					for (j = 3; j >= 0; j--)
 						res += encoding.b2a(H[i] >> (8 * j) & 255);
 				return res;
-			}, // End "hash"
-			_round: function(H, w) { }
+			} // End "hash"
 		} // End "sha1"
 	}; // End "API"
 
-	return API; // End body of anonymous function
+	Object.freeze(API.sha1);
+	return Object.freeze(API); // End body of anonymous function
 })(); // End "CryptoAPI"

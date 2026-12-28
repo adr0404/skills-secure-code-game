@@ -12,13 +12,16 @@
 package main
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"log"
 	"net/http"
 	"regexp"
 )
 
-var reqBody struct {
+// A local variable of this type is created for each request, because one shared
+// global could mix data of users who log in at the same time
+type loginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
 }
@@ -46,6 +49,7 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method == "POST" {
 
+		var reqBody loginRequest
 		decode := json.NewDecoder(r.Body)
 		decode.DisallowUnknownFields()
 
@@ -58,19 +62,17 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 		password := reqBody.Password
 
 		if !isValidEmail(email) {
-			log.Printf("Invalid email format: %q", email)
+			log.Print("Invalid email format")
 			http.Error(w, "Invalid email format", http.StatusBadRequest)
 			return
 		}
 
 		storedPassword, ok := testFakeMockUsers[email]
-		if !ok {
-			http.Error(w, "invalid email or password", http.StatusUnauthorized)
-			return
-		}
+		passwordMatches := subtle.ConstantTimeCompare([]byte(password), []byte(storedPassword)) == 1
 
-		if password == storedPassword {
-			log.Printf("User %q logged in successfully with a valid password %q", email, password)
+		// The same answer for an unknown user and a wrong password
+		if ok && passwordMatches {
+			log.Print("Successful login request")
 			w.WriteHeader(http.StatusOK)
 		} else {
 			http.Error(w, "Invalid Email or Password", http.StatusUnauthorized)
